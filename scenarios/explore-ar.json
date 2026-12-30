@@ -1,0 +1,1 @@
+{"name":"استكشاف عربي شامل","steps":[{"action":"launch","wait":3},{"action":"screenshot","name":"الشاشة-الأولى"},{"action":"explore","max_depth":3,"max_taps":30},{"action":"screenshot","name":"نهاية-الاستكشاف"}]}
