@@ -1,0 +1,80 @@
+name: 🧪 مختبر ليث — اختبار التطبيق
+
+# مجاني بالكامل على المستودعات العامة: محاكيات GitHub Actions
+# دون أي نموذج مدفوع. ضع APK في مجلد app/ أو مرّر رابطه عند التشغيل.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "رابط APK مباشر (اتركه فارغًا لاستخدام app/*.apk في المستودع)"
+        required: false
+        default: ""
+      package:
+        description: "اسم الحزمة (اختياري، يُستخرج من APK)"
+        required: false
+        default: ""
+      scenario:
+        description: "ملف السيناريو"
+        required: false
+        default: "scenarios/explore-ar.json"
+  push:
+    paths: ["app/**", "scenarios/**", "laith_tester.py"]
+
+jobs:
+  test:
+    name: أندرويد ${{ matrix.api }} — ${{ matrix.profile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 29, profile: "pixel_2" }    # أندرويد 10 — هاتف قديم
+          - { api: 33, profile: "pixel_6" }    # أندرويد 13
+          - { api: 35, profile: "pixel_7" }    # أندرويد 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: تجهيز APK
+        run: |
+          mkdir -p app
+          for b in app/*.apk.b64; do [ -f "$b" ] && base64 -d "$b" > "${b%.b64}"; done
+          if [ -n "${{ inputs.apk_url }}" ]; then
+            curl -L "${{ inputs.apk_url }}" -o app/app.apk
+          fi
+          ls -la app/
+          APK=$(ls app/*.apk | head -1)
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          test -n "$APK" || { echo "❌ ضع APK في app/ أو مرّر رابطه"; exit 1; }
+
+      - name: اختبار على محاكي عربي RTL
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          profile: ${{ matrix.profile }}
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb shell setprop persist.sys.locale ar-EG
+            adb shell settings put system system_locales ar-EG
+            python3 laith_tester.py --apk "$APK" \
+              --package "${{ inputs.package }}" \
+              --scenario "${{ inputs.scenario || 'scenarios/explore-ar.json' }}" \
+              --out "laith-report-api${{ matrix.api }}" --arabic || true
+
+      - name: رفع التقرير واللقطات
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: تقرير-مختبر-ليث-api${{ matrix.api }}
+          path: laith-report-api${{ matrix.api }}/
+          if-no-files-found: warn
+
+      - name: ملخص في صفحة التشغيل
+        if: always()
+        run: |
+          F="laith-report-api${{ matrix.api }}/report.md"
+          [ -f "$F" ] && cat "$F" >> "$GITHUB_STEP_SUMMARY" || echo "لا تقرير" >> "$GITHUB_STEP_SUMMARY"
